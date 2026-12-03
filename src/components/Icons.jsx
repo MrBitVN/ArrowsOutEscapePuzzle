@@ -331,3 +331,31 @@ export const RulerIcon = () => (
     </g>
   </svg>
 );
+
+export const CoinIcon = ({ size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className="coin-svg-icon">
+    <defs>
+      <linearGradient id="coinGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#FDE047" />
+        <stop offset="45%" stopColor="#FACC15" />
+        <stop offset="100%" stopColor="#CA8A04" />
+      </linearGradient>
+      <linearGradient id="coinRim" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#FEF08A" />
+        <stop offset="100%" stopColor="#A16207" />
+      </linearGradient>
+    </defs>
+    <circle cx="12" cy="12" r="10" fill="url(#coinRim)" stroke="#854D0E" strokeWidth="1.2" />
+    <circle cx="12" cy="12" r="7.8" fill="url(#coinGrad)" stroke="#EAB308" strokeWidth="0.8" />
+    <text x="12" y="16" fontSize="11" fontWeight="900" textAnchor="middle" fill="#713F12" fontFamily="system-ui, sans-serif">★</text>
+  </svg>
+);
+
+export const ShopIcon = ({ size = 22 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/>
+    <line x1="3" y1="6" x2="21" y2="6"/>
+    <path d="M16 10a4 4 0 0 1-8 0"/>
+  </svg>
+);
+

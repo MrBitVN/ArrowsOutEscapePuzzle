@@ -1,12 +1,14 @@
 import React, { useEffect, useRef } from 'react';
-import { BackIcon } from './Icons';
+import { BackIcon, CoinIcon } from './Icons';
 import { TRANSLATIONS } from '../utils/i18n';
 import { sound } from '../utils/sound';
 
 export default function MapScreen({
   currentLang,
+  coins = 0,
   maxUnlockedLevel = 1,
   onSelectLevel,
+  onOpenShop = () => {},
   onBack
 }) {
   const t = TRANSLATIONS[currentLang] || TRANSLATIONS.en;
@@ -59,7 +61,7 @@ export default function MapScreen({
 
   return (
     <div className="screen-container map-screen">
-      {/* Floating Header with Back Button */}
+      {/* Floating Header with Back Button and Coin Pill */}
       <header className="map-floating-header">
         <button
           className="round-top-btn back-btn"
@@ -68,6 +70,18 @@ export default function MapScreen({
           id="map-back-btn"
         >
           <BackIcon />
+        </button>
+
+        <button
+          className="header-coin-pill-btn"
+          onClick={() => { sound.playTap(); onOpenShop(); }}
+          aria-label={t.shop}
+          title={t.shopTitle}
+          id="map-coin-pill-btn"
+        >
+          <CoinIcon size={18} />
+          <span className="coin-amount">{coins}</span>
+          <span className="coin-plus-badge">+</span>
         </button>
       </header>
 

@@ -10,6 +10,13 @@ export const DIRECTIONS = {
   right: { dx: 1, dy: 0, angle: 0 }
 };
 
+export const ROTATION_DIRS = {
+  0: 'up',
+  90: 'right',
+  180: 'down',
+  270: 'left'
+};
+
 // Visual stroke dimensions (matching GameScreen.jsx rendering)
 // Wall stroke: 5.5px (radius 2.75px), Arrow shaft stroke: 3.5px (radius 1.75px)
 export const WALL_COLLISION_RADIUS = 3.2;   // effective contact radius with walls
@@ -217,7 +224,7 @@ function testCollisionAtOffset(arrowSegs, obstacles, shiftX, shiftY, threshold) 
  * Check if an arrow can escape without colliding with walls or other arrows.
  * Uses continuous sweep with sub-step refinement to prevent tunneling and return exact hit distance.
  */
-export function checkArrowEscape(arrow, otherArrows, walls) {
+export function checkArrowEscapeInternal(arrow, otherArrows, walls) {
   const head = getArrowHead(arrow);
   const dirVec = DIRECTIONS[head.dir];
   if (!dirVec) return { canEscape: true, distance: 300 };
@@ -376,11 +383,87 @@ export function checkArrowEscape(arrow, otherArrows, walls) {
 }
 
 /**
+ * Main Arrow Escape Checker with Rotatable Deflector Gate Support.
+ */
+export function checkArrowEscape(arrow, otherArrows, walls, rotatableGates = []) {
+  const normalRes = checkArrowEscapeInternal(arrow, otherArrows, walls);
+
+  if (!rotatableGates || rotatableGates.length === 0) {
+    return normalRes;
+  }
+
+  const head = getArrowHead(arrow);
+  const dirVec = DIRECTIONS[head.dir];
+  if (!dirVec) return normalRes;
+
+  let nearestGate = null;
+  let minDistToGate = Infinity;
+
+  for (const gate of rotatableGates) {
+    const dx = gate.x - head.x;
+    const dy = gate.y - head.y;
+
+    let isAligned = false;
+    let distAlong = 0;
+
+    if (head.dir === 'up' && dy < 0 && Math.abs(dx) <= 22) {
+      isAligned = true;
+      distAlong = -dy;
+    } else if (head.dir === 'down' && dy > 0 && Math.abs(dx) <= 22) {
+      isAligned = true;
+      distAlong = dy;
+    } else if (head.dir === 'left' && dx < 0 && Math.abs(dy) <= 22) {
+      isAligned = true;
+      distAlong = -dx;
+    } else if (head.dir === 'right' && dx > 0 && Math.abs(dy) <= 22) {
+      isAligned = true;
+      distAlong = dx;
+    }
+
+    if (isAligned && distAlong > 0 && distAlong < minDistToGate) {
+      if (normalRes.canEscape || normalRes.distance > distAlong - 15) {
+        minDistToGate = distAlong;
+        nearestGate = gate;
+      }
+    }
+  }
+
+  if (!nearestGate) {
+    return normalRes;
+  }
+
+  const deflectDir = nearestGate.deflectDir || ROTATION_DIRS[nearestGate.angle % 360] || 'right';
+  const virtualArrow = {
+    id: `${arrow.id}_deflected`,
+    type: 'straight',
+    startX: nearestGate.x,
+    startY: nearestGate.y,
+    endX: nearestGate.x + DIRECTIONS[deflectDir].dx * 20,
+    endY: nearestGate.y + DIRECTIONS[deflectDir].dy * 20,
+    dir: deflectDir
+  };
+
+  const deflectRes = checkArrowEscapeInternal(virtualArrow, otherArrows.filter((a) => a.id !== arrow.id), walls);
+
+  return {
+    canEscape: deflectRes.canEscape,
+    distance: minDistToGate + deflectRes.distance,
+    hitPoint: deflectRes.hitPoint,
+    blocker: deflectRes.blocker,
+    blockerObj: deflectRes.blockerObj,
+    isDeflected: true,
+    deflectorId: nearestGate.id,
+    deflectorPoint: { x: nearestGate.x, y: nearestGate.y },
+    deflectDir
+  };
+}
+
+/**
  * Find a valid next move (used for the 💡 Hint power-up and auto solver).
  */
-export function findHint(arrows, walls) {
+export function findHint(arrows, walls, rotatableGates = []) {
   for (const arrow of arrows) {
-    const res = checkArrowEscape(arrow, arrows, walls);
+    const res = checkArrowEscape(arrow, arrows, walls, rotatableGates);
     if (res.canEscape) {
       return arrow;
     }
@@ -392,12 +475,34 @@ export function findHint(arrows, walls) {
  * Laser trajectory preview: compute laser beam line stopping exactly at the obstacle
  * or continuing to the edge of the board if clear.
  */
-export function getArrowTrajectory(arrow, otherArrows, walls) {
+export function getArrowTrajectory(arrow, otherArrows, walls, rotatableGates = []) {
   const head = getArrowHead(arrow);
   const dirVec = DIRECTIONS[head.dir];
   if (!dirVec) return null;
 
-  const escapeRes = checkArrowEscape(arrow, otherArrows, walls);
+  const escapeRes = checkArrowEscape(arrow, otherArrows, walls, rotatableGates);
+
+  if (escapeRes.isDeflected && escapeRes.deflectorPoint) {
+    const dDir = DIRECTIONS[escapeRes.deflectDir];
+    const remDist = escapeRes.distance;
+    return {
+      startX: head.x,
+      startY: head.y,
+      endX: escapeRes.deflectorPoint.x,
+      endY: escapeRes.deflectorPoint.y,
+      isDeflected: true,
+      deflectedStartX: escapeRes.deflectorPoint.x,
+      deflectedStartY: escapeRes.deflectorPoint.y,
+      deflectedEndX: escapeRes.hitPoint ? escapeRes.hitPoint.x : escapeRes.deflectorPoint.x + dDir.dx * remDist,
+      deflectedEndY: escapeRes.hitPoint ? escapeRes.hitPoint.y : escapeRes.deflectorPoint.y + dDir.dy * remDist,
+      canEscape: escapeRes.canEscape,
+      distance: escapeRes.distance,
+      hitPoint: escapeRes.hitPoint,
+      blocker: escapeRes.blocker,
+      blockerObj: escapeRes.blockerObj
+    };
+  }
+
   const distance = escapeRes.distance;
 
   return {

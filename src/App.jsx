@@ -4,9 +4,13 @@ import MainMenuScreen from './components/MainMenuScreen';
 import MapScreen from './components/MapScreen';
 import ChallengeScreen from './components/ChallengeScreen';
 import GameScreen from './components/GameScreen';
-import { VictoryModal, SettingsModal, VipModal, DailyModal } from './components/Modals';
+import { VictoryModal, SettingsModal, VipModal, DailyModal, ToolShopModal } from './components/Modals';
 import { ALL_100_LEVELS, CHALLENGE_LEVELS, getDailyLevel } from './data/levels';
 import { sound } from './utils/sound';
+import { App as CapApp } from '@capacitor/app';
+import { StatusBar, Style } from '@capacitor/status-bar';
+import { ScreenOrientation } from '@capacitor/screen-orientation';
+import { SplashScreen } from '@capacitor/splash-screen';
 import './App.css';
 
 export default function App() {
@@ -27,7 +31,17 @@ export default function App() {
 
   const [coins, setCoins] = useState(() => {
     const saved = localStorage.getItem('arrow_escape_coins');
-    return saved ? parseInt(saved, 10) : 100;
+    return saved ? parseInt(saved, 10) : 150;
+  });
+
+  // Persistent tool inventory (hints, rulers, erasers, wands)
+  const [toolInventory, setToolInventory] = useState(() => {
+    try {
+      const saved = localStorage.getItem('arrow_escape_tools');
+      return saved ? JSON.parse(saved) : { hint: 1, ruler: 1, eraser: 0, wand: 0 };
+    } catch {
+      return { hint: 1, ruler: 1, eraser: 0, wand: 0 };
+    }
   });
 
   const [challengeProgress, setChallengeProgress] = useState(() => {
@@ -58,10 +72,10 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showVip, setShowVip] = useState(false);
   const [showDaily, setShowDaily] = useState(false);
-  const [victoryState, setVictoryState] = useState(null); // { levelNum, stars }
+  const [showShop, setShowShop] = useState(false);
+  const [focusShopTool, setFocusShopTool] = useState(null);
+  const [victoryState, setVictoryState] = useState(null); // { levelNum, stars, rewardCoins, isChallenge, challengeTier }
 
-  // Mobile container frame toggle for desktop view
-  const [isMobileFrame, setIsMobileFrame] = useState(true);
 
   // Sound sync
   useEffect(() => {
@@ -71,6 +85,103 @@ export default function App() {
   useEffect(() => {
     sound.vibrationEnabled = vibrationOn;
   }, [vibrationOn]);
+
+  // Native Platform Initialization (Orientation, Status Bar, Splash Screen)
+  useEffect(() => {
+    const initNativeFeatures = async () => {
+      try {
+        await ScreenOrientation.lock({ orientation: 'portrait' }).catch(() => {});
+      } catch {}
+
+      try {
+        await StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
+        await StatusBar.setBackgroundColor({ color: '#FBF6EB' }).catch(() => {});
+        await StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+      } catch {}
+
+      try {
+        await SplashScreen.hide().catch(() => {});
+      } catch {}
+    };
+
+    initNativeFeatures();
+  }, []);
+
+  // Native Android Back Button & App State Listeners
+  useEffect(() => {
+    let backHandle = null;
+    let stateHandle = null;
+
+    const setupAppListeners = async () => {
+      try {
+        backHandle = await CapApp.addListener('backButton', () => {
+          if (showShop) {
+            setShowShop(false);
+            setFocusShopTool(null);
+            return;
+          }
+          if (showSettings) {
+            setShowSettings(false);
+            return;
+          }
+          if (showVip) {
+            setShowVip(false);
+            return;
+          }
+          if (showDaily) {
+            setShowDaily(false);
+            return;
+          }
+
+          if (victoryState) {
+            setVictoryState(null);
+            setCurrentScreen(isChallengeMode ? 'challenge' : 'map');
+            return;
+          }
+
+          if (currentScreen === 'game') {
+            setCurrentScreen(isChallengeMode ? 'challenge' : 'map');
+            return;
+          }
+
+          if (currentScreen === 'map' || currentScreen === 'challenge') {
+            setCurrentScreen('menu');
+            return;
+          }
+
+          if (currentScreen === 'language' && hasChosenLang) {
+            setCurrentScreen('menu');
+            return;
+          }
+
+          if (currentScreen === 'menu') {
+            CapApp.exitApp();
+          }
+        });
+
+        stateHandle = await CapApp.addListener('appStateChange', ({ isActive }) => {
+          if (!isActive) {
+            if (sound.ctx && sound.ctx.state === 'running') {
+              sound.ctx.suspend().catch(() => {});
+            }
+          } else {
+            if (sound.ctx && sound.ctx.state === 'suspended' && sound.enabled) {
+              sound.ctx.resume().catch(() => {});
+            }
+          }
+        });
+      } catch {
+        // Not running in Capacitor native context
+      }
+    };
+
+    setupAppListeners();
+
+    return () => {
+      if (backHandle && backHandle.remove) backHandle.remove();
+      if (stateHandle && stateHandle.remove) stateHandle.remove();
+    };
+  }, [currentScreen, showShop, showSettings, showVip, showDaily, victoryState, isChallengeMode, hasChosenLang]);
 
   // Handle language confirmation
   const handleConfirmLanguage = (langId) => {
@@ -110,11 +221,56 @@ export default function App() {
     setCurrentScreen('game');
   };
 
-  // Handle level completion
+  // Tool Shop Open & Purchase handlers
+  const handleOpenShop = (toolKey = null) => {
+    setFocusShopTool(toolKey);
+    setShowShop(true);
+  };
+
+  const handleBuyTool = (toolKey, quantity, price) => {
+    setCoins((c) => {
+      const next = Math.max(0, c - price);
+      localStorage.setItem('arrow_escape_coins', next.toString());
+      return next;
+    });
+    setToolInventory((inv) => {
+      const next = {
+        ...inv,
+        [toolKey]: (inv[toolKey] || 0) + quantity
+      };
+      localStorage.setItem('arrow_escape_tools', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleUseTool = (toolKey) => {
+    setToolInventory((inv) => {
+      const current = inv[toolKey] || 0;
+      if (current <= 0) return inv;
+      const next = {
+        ...inv,
+        [toolKey]: current - 1
+      };
+      localStorage.setItem('arrow_escape_tools', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  // Handle level completion with Challenge mode coin reward boost
   const handleLevelComplete = (levelId, livesRemaining) => {
     const stars = livesRemaining >= 3 ? 3 : livesRemaining === 2 ? 2 : 1;
+    let earnedCoins = 30; // base regular level reward
+
+    if (isChallengeMode && activeChallengeInfo) {
+      if (activeChallengeInfo.tier === 'hard') earnedCoins = 350;
+      else if (activeChallengeInfo.tier === 'medium') earnedCoins = 200;
+      else earnedCoins = 100; // easy challenge reward
+    } else if (activeChallengeInfo?.isDaily) {
+      earnedCoins = 150;
+    }
+
     setCoins((c) => {
-      const next = c + 50;
+      const next = c + earnedCoins;
       localStorage.setItem('arrow_escape_coins', next.toString());
       return next;
     });
@@ -132,7 +288,13 @@ export default function App() {
       }
     }
 
-    setVictoryState({ levelNum: levelId, stars });
+    setVictoryState({
+      levelNum: levelId,
+      stars,
+      rewardCoins: earnedCoins,
+      isChallenge: isChallengeMode,
+      challengeTier: activeChallengeInfo?.tier
+    });
   };
 
   // Victory: Next Level
@@ -165,24 +327,9 @@ export default function App() {
   };
 
   return (
-    <div className={`app-root ${isMobileFrame ? 'desktop-simulator-mode' : 'fullscreen-mode'}`}>
-      {/* Desktop Responsive Toolbar (Toggle Frame / Fullscreen) */}
-      <div className="simulator-desktop-bar">
-        <span className="app-title-tag">🏹 Arrow Escape - Mobile App</span>
-        <button
-          className="frame-toggle-btn"
-          onClick={() => setIsMobileFrame(!isMobileFrame)}
-          title="Toggle Mobile Device Frame"
-        >
-          {isMobileFrame ? '🖥️ Fullscreen View' : '📱 Mobile Device Frame'}
-        </button>
-      </div>
-
-      {/* Mobile Device Simulation Shell */}
-      <div className="mobile-device-shell">
-        <div className="mobile-speaker-bar"></div>
-        <div className="mobile-screen-content">
-          {/* SCREEN 1: Language Selection */}
+    <div className="app-root fullscreen-app">
+      <div className="app-content-wrapper">
+        {/* SCREEN 1: Language Selection */}
           {currentScreen === 'language' && (
             <LanguageScreen
               currentLang={currentLang}
@@ -195,12 +342,14 @@ export default function App() {
           {currentScreen === 'menu' && (
             <MainMenuScreen
               currentLang={currentLang}
+              coins={coins}
               onNavigate={(dest) => {
                 if (dest === 'daily') setShowDaily(true);
                 else setCurrentScreen(dest);
               }}
               onOpenSettings={() => setShowSettings(true)}
               onOpenVip={() => setShowVip(true)}
+              onOpenShop={() => handleOpenShop()}
             />
           )}
 
@@ -208,8 +357,10 @@ export default function App() {
           {currentScreen === 'map' && (
             <MapScreen
               currentLang={currentLang}
+              coins={coins}
               maxUnlockedLevel={maxUnlockedLevel}
               onSelectLevel={handleStartRegularLevel}
+              onOpenShop={() => handleOpenShop()}
               onBack={() => setCurrentScreen('menu')}
             />
           )}
@@ -218,8 +369,10 @@ export default function App() {
           {currentScreen === 'challenge' && (
             <ChallengeScreen
               currentLang={currentLang}
+              coins={coins}
               challengeProgress={challengeProgress}
               onSelectChallenge={handleStartChallenge}
+              onOpenShop={() => handleOpenShop()}
               onBack={() => setCurrentScreen('menu')}
             />
           )}
@@ -229,6 +382,10 @@ export default function App() {
             <GameScreen
               currentLang={currentLang}
               levelData={activeLevelData}
+              coins={coins}
+              toolInventory={toolInventory}
+              onUseTool={handleUseTool}
+              onOpenShop={handleOpenShop}
               onBack={() => setCurrentScreen(isChallengeMode ? 'challenge' : 'map')}
               onLevelComplete={handleLevelComplete}
               onOpenSettings={() => setShowSettings(true)}
@@ -241,8 +398,26 @@ export default function App() {
               currentLang={currentLang}
               levelNum={victoryState.levelNum}
               stars={victoryState.stars}
+              rewardCoins={victoryState.rewardCoins}
+              isChallenge={victoryState.isChallenge}
+              challengeTier={victoryState.challengeTier}
               onNextLevel={handleVictoryNext}
               onRetry={handleVictoryRetry}
+            />
+          )}
+
+          {/* Tool Shop Modal */}
+          {showShop && (
+            <ToolShopModal
+              currentLang={currentLang}
+              coins={coins}
+              toolInventory={toolInventory}
+              onBuyTool={handleBuyTool}
+              onClose={() => {
+                setShowShop(false);
+                setFocusShopTool(null);
+              }}
+              focusTool={focusShopTool}
             />
           )}
 
@@ -275,7 +450,6 @@ export default function App() {
               onClose={() => setShowDaily(false)}
             />
           )}
-        </div>
       </div>
     </div>
   );

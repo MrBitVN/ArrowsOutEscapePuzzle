@@ -1,21 +1,23 @@
 import React, { useState } from 'react';
-import { BackIcon, WingBadgeIcon } from './Icons';
+import { BackIcon, WingBadgeIcon, CoinIcon } from './Icons';
 import { TRANSLATIONS } from '../utils/i18n';
 import { sound } from '../utils/sound';
 
 export default function ChallengeScreen({
   currentLang,
+  coins = 0,
   challengeProgress = {},
   onSelectChallenge,
+  onOpenShop = () => {},
   onBack
 }) {
   const t = TRANSLATIONS[currentLang] || TRANSLATIONS.en;
   const [activeTier, setActiveTier] = useState('easy');
 
   const tiers = [
-    { id: 'easy', label: t.easy },
-    { id: 'medium', label: t.medium },
-    { id: 'hard', label: t.hard }
+    { id: 'easy', label: t.easy, reward: 100 },
+    { id: 'medium', label: t.medium, reward: 200 },
+    { id: 'hard', label: t.hard, reward: 350 }
   ];
 
   const levelsCount = 10;
@@ -25,6 +27,8 @@ export default function ChallengeScreen({
     sound.playTap();
     onSelectChallenge(activeTier, levelNum);
   };
+
+  const currentTierObj = tiers.find(t => t.id === activeTier) || tiers[0];
 
   return (
     <div className="screen-container challenge-screen">
@@ -42,12 +46,15 @@ export default function ChallengeScreen({
         <h1 className="challenge-title">{t.challenge}</h1>
 
         <button
-          className="round-top-btn wing-badge-btn"
-          aria-label="Achievements"
-          onClick={() => sound.playPowerUp()}
-          id="challenge-badge-btn"
+          className="header-coin-pill-btn"
+          onClick={() => { sound.playTap(); onOpenShop(); }}
+          aria-label={t.shop}
+          title={t.shopTitle}
+          id="challenge-coin-pill-btn"
         >
-          <WingBadgeIcon />
+          <CoinIcon size={18} />
+          <span className="coin-amount">{coins}</span>
+          <span className="coin-plus-badge">+</span>
         </button>
       </header>
 
@@ -67,6 +74,16 @@ export default function ChallengeScreen({
           );
         })}
       </nav>
+
+      {/* Gold Coin Reward Banner for Current Tier */}
+      <div className="challenge-reward-highlight-bar">
+        <div className="reward-glow-coin">
+          <CoinIcon size={22} />
+        </div>
+        <span className="reward-text">
+          {t.challengeReward}: <strong>+{currentTierObj.reward} {t.coins}</strong>
+        </span>
+      </div>
 
       {/* 2-Column Grid of Level Cards matching Screenshot 4 */}
       <div className="challenge-grid-scroll">

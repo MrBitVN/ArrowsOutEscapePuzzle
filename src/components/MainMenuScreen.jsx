@@ -1,9 +1,9 @@
 import React from 'react';
-import { CrownIcon, GearIcon, Joystick3DIcon, Trophy3DIcon, Calendar3DIcon } from './Icons';
+import { CrownIcon, GearIcon, Joystick3DIcon, Trophy3DIcon, Calendar3DIcon, CoinIcon } from './Icons';
 import { TRANSLATIONS } from '../utils/i18n';
 import { sound } from '../utils/sound';
 
-export default function MainMenuScreen({ currentLang, onNavigate, onOpenSettings, onOpenVip }) {
+export default function MainMenuScreen({ currentLang, coins = 0, onNavigate, onOpenSettings, onOpenVip, onOpenShop }) {
   const t = TRANSLATIONS[currentLang] || TRANSLATIONS.en;
 
   const handleCardClick = (destination) => {
@@ -21,6 +21,19 @@ export default function MainMenuScreen({ currentLang, onNavigate, onOpenSettings
         </div>
 
         <div className="header-right-buttons">
+          {/* Gold Coin Pill */}
+          <button
+            className="header-coin-pill-btn"
+            onClick={() => { sound.playTap(); onOpenShop(); }}
+            aria-label={t.shop}
+            title={t.shopTitle}
+            id="menu-coin-pill-btn"
+          >
+            <CoinIcon size={20} />
+            <span className="coin-amount">{coins}</span>
+            <span className="coin-plus-badge">+</span>
+          </button>
+
           <button
             className="round-top-btn crown-btn"
             onClick={() => { sound.playTap(); onOpenVip(); }}
